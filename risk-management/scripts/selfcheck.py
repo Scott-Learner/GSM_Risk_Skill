@@ -18,7 +18,7 @@ def main():
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--reports',action='store_true',help='Also render PDF, Excel and notebook outputs')
     args=cli.parse_args()
-    script=Path(__file__).resolve().with_name('scale.py')
+    script=Path(__file__).resolve().with_name('risk_skill.py')
     with tempfile.TemporaryDirectory(prefix='risk-test-') as folder:
         workspace=Path(folder)/'workspace'
         env=dict(os.environ,RISK_WORKSPACE=str(workspace),PYTHONDONTWRITEBYTECODE='1')

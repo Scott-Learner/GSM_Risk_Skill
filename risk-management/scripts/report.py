@@ -2,7 +2,7 @@
 import os
 import tempfile
 from pathlib import Path
-os.environ.setdefault('MPLCONFIGDIR',tempfile.gettempdir()+'/scale-mpl')
+os.environ.setdefault('MPLCONFIGDIR',tempfile.gettempdir()+'/risk_skill-mpl')
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -54,7 +54,7 @@ class Page:
         self.md=['## '+title,sub]
         self.y=.801
         self.fig.add_artist(Rectangle((.07,.935),.042,.008,color=teal))
-        self.txt(.13,.935,'SCALE     /     '+label,10,teal)
+        self.txt(.13,.935,'RISK SKILL     /     '+label,10,teal)
         self.txt(.93,.935,date,10,gray,'right')
         self.txt(.067,.864,title,22,ink)
         self.txt(.07,.828,sub,10,gray)

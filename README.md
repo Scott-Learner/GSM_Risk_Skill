@@ -26,8 +26,8 @@ python risk-management/scripts/selfcheck.py
 也可以在仓库根目录直接运行命令。
 
 ```bash
-python risk-management/scripts/scale.py new --case portfolio
-python risk-management/scripts/scale.py status --case portfolio
+python risk-management/scripts/risk_skill.py new --case portfolio
+python risk-management/scripts/risk_skill.py status --case portfolio
 ```
 
 这会在当前目录的 `.risk-workspace/cases/portfolio/` 下生成七份可编辑配置。默认使用示例参数，需用真实的假设、持仓和证据替换。将月度数据和来源表放入该案例的 data 目录。也可设置环境变量 RISK_WORKSPACE 将数据存到单独的私有目录。
@@ -45,9 +45,9 @@ python risk-management/scripts/scale.py status --case portfolio
 输入就绪后执行：
 
 ```bash
-python risk-management/scripts/scale.py run --case portfolio --fresh
-python risk-management/scripts/scale.py whatif --case portfolio --prob 0.6 0.25 0.15
-python risk-management/scripts/scale.py verify --case portfolio
+python risk-management/scripts/risk_skill.py run --case portfolio --fresh
+python risk-management/scripts/risk_skill.py whatif --case portfolio --prob 0.6 0.25 0.15
+python risk-management/scripts/risk_skill.py verify --case portfolio
 ```
 
 结果写入本地 runs 和 trials，各版本保留输入与完整性记录。未确认的运行只生成草稿。完成 G1–G4 后重新运行才能送审。报告用 Jensen 校准对照原组合和建议方案的 VaR，达标结论改变时在首页提示。研究工具不会发送交易指令。请勿把私人持仓、密钥、受限行情或生成结果提交至公共仓库。

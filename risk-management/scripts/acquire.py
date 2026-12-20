@@ -28,7 +28,7 @@ def fetch_panel(spec, dest, offline=False):
                     if not path.exists() or (not offline and cfg.get('refresh',False)):
                         if offline:
                             raise ValueError('No cache')
-                        with urlopen(Request(url,headers={'User-Agent':'Scale/1.0'}),timeout=20) as resp:
+                        with urlopen(Request(url,headers={'User-Agent':'risk_skill/1.0'}),timeout=20) as resp:
                             data=resp.read(20_000_001)
                             if len(data)>20_000_000:
                                 raise ValueError('Oversize response')

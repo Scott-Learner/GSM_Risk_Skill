@@ -8,7 +8,7 @@
 
 ## 命令顺序
 
-下列 ACTION 代入 python3.12 "$SKILL_DIR/scripts/scale.py" ACTION --case NAME。命令分别在相应真人答复到达后运行，禁止作为批处理脚本自动批准。
+将 `python3.12 "$SKILL_DIR/scripts/risk_skill.py" ACTION --case NAME` 中的 `ACTION` 替换为下表中的操作。命令分别在相应真人答复到达后运行，禁止作为批处理脚本自动批准。
 
 | ACTION | 记录和拦截 |
 |---|---|

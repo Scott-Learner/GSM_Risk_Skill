@@ -9,7 +9,7 @@ description: Build, challenge, reproduce and compare macro scenario stress tests
 
 ## 进入项目
 
-本文件所在目录为 SKILL_DIR。在用户项目的可写工作目录执行 `python3.12 "$SKILL_DIR/scripts/scale.py"`，下文简称 CLI。首次使用检查 requirements.txt 中的依赖。在当前项目的虚拟环境中运行。数据和结果写入工作目录的 .risk-workspace，可用 RISK_WORKSPACE 指定其他绝对路径。不要把持仓或研究结果写入安装目录。用 `status --case NAME` 读取状态、上次版本和异议。查阅案例 YAML、decisions.md 和来源，已提供的事实不要重复询问。
+本文件所在目录为 SKILL_DIR。在用户项目的可写工作目录执行 `python3.12 "$SKILL_DIR/scripts/risk_skill.py"`，下文简称 CLI。首次使用检查 requirements.txt 中的依赖。在当前项目的虚拟环境中运行。数据和结果写入工作目录的 .risk-workspace，可用 RISK_WORKSPACE 指定其他绝对路径。不要把持仓或研究结果写入安装目录。用 `status --case NAME` 读取状态、上次版本和异议。查阅案例 YAML、decisions.md 和来源，已提供的事实不要重复询问。
 
 - 新建用 `new --case NAME`，逐项替换样例并准备 data，禁止将复制的假设当成已批准输入。
 - 继续用 status。若有异议，先处理异议。其余情况从最早失效的确认节点继续。
