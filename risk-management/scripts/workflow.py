@@ -60,6 +60,8 @@ def validate(c):
     check(len(set(a['name'] for a in assets))==len(assets),'Duplicate asset name')
     for a in assets:
         check(set(a)==set('name proxy kind factor fx duration weight fee_bp bounds'.split()),'Asset inputs only')
+        check(a['kind'] in ('cash','price','yield'),'Unknown asset kind')
+        check(all(k in f['history'] for k in (a['factor'],a['fx']) if k is not None),'Missing asset history')
         check(0<=a['bounds'][0]<=a['bounds'][1]<=1 and a['weight']>=0 and a['fee_bp']>=0,'Invalid asset or bounds')
         if a['kind']=='cash':
             check(a['fx'] is None and a['factor'] is None,'Only base cash is supported')
@@ -80,10 +82,22 @@ def validate(c):
     check(ids[:3]==['S0','S1','S2'] and len(set(ids))==len(ids),'S0, S1 and S2 must appear first')
     check(len({tuple(sorted(r['drivers'])) for r in sc['cases']})==1,'Inconsistent core drivers')
     check(not set(sc['cases'][0]['drivers']).intersection(x['target'] for x in c['models']['equations']),'No derived inputs')
+    known=set(sc['cases'][0]['drivers'])
+    for eq in c['models']['equations']:
+        needs={k for term in eq['terms'] for k in term.replace('*','-').split('-')}
+        check(needs<=known and eq['target'] not in known,'Check equation dependencies and order: '+eq['target'])
+        known.add(eq['target'])
+    check(set(f['history'])<=known,'Missing scenario shocks for simulated factors')
     check(0<c['models']['train_fraction']<1 and c['models']['hac_lags']>=0,'Invalid model settings')
     sim=p['simulation']
     check(set(sim)==set('method seed draws months confidence block'.split()),'Unknown simulation settings')
+    check(all(type(sim[k]) is int for k in ('months','draws','block','seed')) and sim['seed']>=0,'Expected integer simulation settings')
+    check(sim['method'] in ('bootstrap','normal','block'),'Unknown simulation method')
     check(0<sim['confidence']<1 and sim['draws']>=100 and sim['months']>=1 and sim['block']>=1,'Invalid simulation inputs')
+    pair=p['pair']
+    if pair is not None:
+        check(isinstance(pair,list) and len(pair)==2 and pair[0]!=pair[1] and
+              all(type(i) is int and 0<=i<len(assets) for i in pair),'Use two distinct zero-based asset indices')
     check(p['objective'] in ['baseline','expected','es','utility'] and p['risk_aversion']>=0 and 0<p['grid']<=1,'Invalid objective or grid')
     check(all(0<=p[k]<=1 for k in ['max_var','max_s1','max_s2','min_cash','turnover','gap','loss_limit']),'Use fractions of NAV')
     h=c['hedging']
@@ -95,6 +109,13 @@ def validate(c):
         check(0<item['notional']<=1 and min(item['fee_bp'],item['margin'],item['premium'])>=0,'Invalid hedge budget')
         check(item['factor'] in f['history'],'No joint history for hedge')
         check((item['factor'] in f['percent'])==(k not in ['IRS','CDS','CDX']),'Wrong hedge units')
+        if k in ('NDF','FXForward'):
+            strike=item.get('strike')
+            check(type(strike) in (int,float) and strike>0,'Use a positive forward/spot ratio for strike')
+        if 'call' in item:
+            check(type(item['call']) is bool and (k in ('FXOption','CommodityOption') or
+                  (k in ('Put','PutSpread') and not item['call']) or (k=='VIXCall' and item['call'])),
+                  'Option direction conflicts with instrument')
         if k in ['VIXFuture','VIXCall','TreasuryFuture','EquityFuture','CommodityFuture']:
             check(item.get('reference')=='contract','Dedicated contract return series required')
         if k in ['Put','PutSpread','VIXCall','FXOption','CommodityOption']:
@@ -128,7 +149,7 @@ def fingerprints(case,c):
     sig=identities(case,c)
     first=digest(c['portfolio'])
     second=digest([first,c['beliefs'],c['models'],c['factors'],sig['data'],sig['engine']])
-    third=digest([second,c['scenarios']])
+    third=digest([second,c['scenarios'],c['preferences']['simulation']])
     fourth=digest([third,c['preferences'],c['hedging']])
     return dict(zip('1234',[first,second,third,fourth]))
 
@@ -185,7 +206,11 @@ def act(case,c,event,note,gate=None):
         check(not d,'Resolve inquiry first')
         fp=fingerprints(case,c)
         check(gate in fp and all(s['gates'].get(k)==fp[k] for k in fp if k<gate),'Confirm earlier gates first')
-        s['gates'][gate]=fp[gate]
+        if s['gates'].get(gate)!=fp[gate]:
+            s['gates']={k:v for k,v in s['gates'].items() if k<gate}
+            s.pop('review',None)
+            s.pop('final',None)
+            s['gates'][gate]=fp[gate]
     else:
         raise ValueError(event)
     log(case,s,event+(gate or ''),note)

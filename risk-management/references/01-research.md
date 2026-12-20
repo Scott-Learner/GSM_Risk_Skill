@@ -9,6 +9,6 @@
 - portfolio.yaml 的 assets 可增删，按顺序以 price、yield 或 cash 估值。最后一项为基础货币现金。价格和汇率列为百分数，收益率变动为基点，weight、bounds 为小数，fee_bp 为单向交易基点。币种转换列衡量每一外币单位兑换基础货币的价格变化。替换资产须同步调整持仓代理、回归变量、联合历史、pair 索引和对冲标的。
 - beliefs.yaml 记录 title、horizon、risks 三元组列表和 limitations。保存完整来源清单至 data/research_sources.csv，以 reference、url 两列起始，另加发布日期、可用时间、取数日期和对应命题。不得复用未核实的研究判断。
 - 将新增来源按优先级写入采集方案。先用日期和口径符合的本地 CSV，再用可公开下载的 HTTPS CSV。运行 python3.12 "$SKILL_DIR/scripts/acquire.py" <方案.yaml> <临时目录>，离线时加 --offline。样例见 assets/public-data.yaml。审查暂存的 panel.csv 和 sources.csv，再由研究员明确采用数据版本。已有快照不改写。
-- 月末市场值以最后实际观测为准。宏观信息按可用日进入，在 release 字段指定公告列，不能将期末日当作发布日期。对待修订数据，应优先取当时版本并记录 vintage。无法证明时明确标记事后数据，禁止声称完全实时。非 CSV、付费或需登录资料须使用获授权的导出，不能把网页的访问权等同于批量下载权。
+- 月末市场值以最后实际观测为准。采集保留各序列的 _obs_date 和 _release_date，月均值取最后涉及的日期。采集 stress.name 与 factors.stress 必须一致。宏观信息按可用日进入，在 release 字段指定公告列，不能将期末日当作发布日期。手工台账中每列数据写明 series_id、source_url、unit、retrieved_utc 和 vintage 或 sha256。公告序列在台账 release 填公告字段名，在面板保留对应的 _release_date。对待修订数据，应优先取当时版本并记录 vintage。无法证明时明确标记事后数据，禁止声称完全实时。非 CSV、付费或需登录资料须使用获授权的导出，不能把网页的访问权等同于批量下载权。
 
 首次对话示例可直接展示已知与缺失信息，并说明“我建议用标普500反映美国宽基头寸。若实际持仓集中在大型科技股，改用纳斯达克100并重新估计传导关系会更贴近风险。当前持仓属于哪一种？”

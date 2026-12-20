@@ -22,4 +22,4 @@ series:
     aggregation: mean
     sources:
       - {url: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS', date: observation_date, column: VIXCLS}
-stress: {series: vix_mean, threshold: 25}
+stress: {name: stress, series: vix_mean, threshold: 25}

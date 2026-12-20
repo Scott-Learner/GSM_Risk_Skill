@@ -47,8 +47,10 @@ def split(text,n):
 
 
 class Page:
-    def __init__(self,label,title,sub,date):
+    def __init__(self,label,title,sub,date,status):
         self.fig=plt.figure(figsize=(8.27,11.69))
+        self.figures=[self.fig]
+        self.heading=(label,title,sub,date,status)
         self.md=['## '+title,sub]
         self.y=.801
         self.fig.add_artist(Rectangle((.07,.935),.042,.008,color=teal))
@@ -58,38 +60,54 @@ class Page:
         self.txt(.07,.828,sub,10,gray)
         self.fig.add_artist(Rectangle((.07,.072),.86,.001,color='#BBD4D2'))
         self.txt(.07,.042,'RISK MANAGEMENT     /     '+label,8,teal)
-        self.txt(.93,.042,'研究测算   ·   非成交报价',8,gray,'right')
+        self.txt(.93,.042,status+'   ·   非成交报价',8,gray,'right')
+
+    def reserve(self,height):
+        if self.y-height>=.095:
+            return False
+        next_page=Page(*self.heading)
+        self.fig,self.y=next_page.fig,next_page.y
+        self.figures.append(self.fig)
+        return True
 
     def txt(self,x,y,s,sz=10,col=ink,ha='left'):
         self.fig.text(x,y,str(s),fontsize=sz,color=col,ha=ha,va='baseline')
 
     def para(self,s,heading=False):
         self.md.append(('### ' if heading else '')+s)
-        self.y-=.021 if heading else .015
         block=split(str(s),38 if heading else 46)
+        self.reserve(.022*len(block.splitlines())+(.06 if heading else .015))
+        self.y-=.021 if heading else .015
         for line in block.splitlines():
+            self.reserve(.022)
             self.txt(.07,self.y,line,12 if heading else 10.4,teal if heading else ink)
             self.y-=.022
         self.y+=.007
 
-    def table(self,header,rows,ratios=None,step=.034):
+    def table(self,header,rows,ratios=None,step=.030):
         self.md.extend(['| '+' | '.join(header)+' |','| '+' | '.join(['---']*len(header))+' |'])
         widths=np.array(ratios or [1]*len(header),float)
         widths=widths/sum(widths)*.86
+        self.reserve(.021+step*min(1+len(rows),5))
         self.y-=.011
-        for i,row in enumerate([header]+rows):
+        def draw(i,row):
             self.y-=step
             self.fig.add_artist(Rectangle((.07,self.y),.86,step,color=ink if not i else (ice if i%2 else '#F7F9FA'),linewidth=0))
-            if i:
-                self.md.append('| '+' | '.join(str(s) for s in row)+' |')
             x=.07
             for j,s in enumerate(row):
                 sz=min(9.5,(widths[j]-.019)*580/max(1,sum(1 if unicodedata.east_asian_width(c) in 'WF' else .57 for c in str(s))))
                 self.txt(x+.009 if not j else x+widths[j]-.009,self.y+step*.38,s,sz,'white' if not i else ink,'left' if not j else 'right')
                 x+=widths[j]
+        draw(0,header)
+        for i,row in enumerate(rows,1):
+            if self.reserve(step):
+                draw(0,header)
+            draw(i,row)
+            self.md.append('| '+' | '.join(str(s) for s in row)+' |')
         self.y-=.01
 
     def axes(self,height):
+        self.reserve(height+.089)
         self.y-=height+.044
         ax=self.fig.add_axes([.14,self.y,.75,height])
         self.y-=.045
@@ -101,7 +119,7 @@ class Page:
         return ax
 
 
-def render(out,c,t,m):
+def render(out,c,t,m,status='研究稿'):
     font()
     a=c['portfolio']['assets']
     nav=c['portfolio']['nav_m']
@@ -121,17 +139,23 @@ def render(out,c,t,m):
     budget=p['max_var']
     conf=f"{cfg['confidence']*100:g}"
     dis=f"{cfg['months']} 个月"
-    fmt=lambda x:f'{x:.2%}'
-    cash=lambda x:f'{nav*x:,.2f}'
+    fmt=lambda x:f'{x:.2%}' if pd.notna(x) else '—'
+    cash=lambda x:f'{nav*x:,.2f}' if pd.notna(x) else '—'
     def name(k):
         return {'initial':'原组合','spot':'调仓现货'}.get(k,'现货 + '+df.loc[k,'hedge']+' #'+str(df.loc[k,'contract']))
     pages=[]
     def new(label,title,sub):
-        page=Page(label,title,sub,date)
+        page=Page(label,title,sub,date,status)
         pages.append(page)
         return page
     q=new('DECISION    /    01','当前决策与风险预算',f"{c['beliefs']['title']}   /   期初净值 {nav:g} {unit}   /   主观权重 {probs}")
     q.para(('建议方案  ·  '+name(chosen)) if sel else '当前约束下没有可行组合',True)
+    methods=t['methods'].set_index('method')
+    for k in ('initial',sel):
+        if k:
+            alt_var=methods.loc['Jensen:'+k,'var']
+            if (alt_var>budget+1e-10)!=(df.loc[k,'var']>budget+1e-10):
+                q.para(f"{name(k)}的 VaR 达标结论随均值口径改变。Jensen 校准后为 {cash(alt_var)} {unit}，请复核。",True)
     if sel:
         q.para('、'.join(f"{x.asset} {x.target:.1%}" for x in t['trades'].itertuples())+'。以上为交易成本扣除前的目标权重。')
         if final.contract:
@@ -139,9 +163,9 @@ def render(out,c,t,m):
             q.para(f"{h['kind']} 名义额 {cash(h['notional'])} {unit}，期限 {h['tenor_months']} 个月。{h['source']}")
     else:
         q.para('当前网格内没有合规组合。保留原组合用于比较，建议核查换手限制或缩小网格步长后重新求解。')
-    q.table(['方案',f'VaR {conf}%',f'ES {conf}%','期内破线','到期破线','合规'],[[name(k),cash(r['var']),cash(r.es),fmt(r.breach),fmt(r.terminal_breach),'是' if r.feasible else '否'] for k,r in df.iterrows()],[1.7,1,1,1.15,1.15,.7])
+    q.table(['方案',f'VaR {conf}%',f'ES {conf}%','期内破线','到期破线','主口径合规'],[[name(k),cash(r['var']),cash(r.es),fmt(r.breach),fmt(r.terminal_breach),'是' if r.feasible else '否'] for k,r in df.iterrows()],[1.7,1,1,1.15,1.15,.7])
     q.para(f'{dis}持有期损失，单位为{unit}。破线指净值低于期初的 {1-limit:.1%}，期内按月末观察。')
-    ax=q.axes(.174)
+    ax=q.axes(.15)
     for j,(k,r) in enumerate(df.iterrows()):
         width=.74/len(df)
         vals=r[['s0','s1','s2']].astype(float).values*nav
@@ -174,13 +198,13 @@ def render(out,c,t,m):
         y=spec['target']
         b=co[co.target==y]
         formula='  '.join(f'{r.beta:+.4f} × '+('Δ('+r.term+')' if 'base' in spec else r.term) for r in b.itertuples() if r.term!='const')
-        offset=spec.get('base',b.iloc[0].beta)
+        offset=spec.get('base',cfg['months']*b.iloc[0].beta)
         q.para(f'{y} = {offset:.4g}  '+formula)
-    q.para('Δ 表示相对 S0 的变化。固定基准锚点的方程只使用斜率，截距相消。其余方程保留截距。方程按依赖先后顺序执行。')
+    q.para('Δ 表示相对 S0 的变化。有锚点时截距相消，无锚点时按持有月数累计月度截距。')
     rows=[[r.model+' / '+r.target,int(r.n),f'{r.r2:.3f}',f'{r.mae:.2f}',f'{r.stress_mae:.2f}' if pd.notna(r.stress_mae) else '—',f'{r.max_vif:.2f}'] for r in diag.dropna(subset=['n']).itertuples()]
     q.table(['模型','月份','R2','样本外MAE','压力MAE','最大VIF'],rows,[1.25,.75,.7,1.2,1,.9],.032)
     q.para('如何解读回归误差',True)
-    q.para('扩窗拟合只用此前数据，测试期给定同期因子。压力月份仅用于分组评估。不同样本间的误差不可直接排名。系数、HAC 标准误和诊断见工作簿。')
+    q.para('扩窗估计只用此前数据，测试期给定同期因子。备选模型与主模型按共同月份比较，配对误差见工作簿 diagnostics，勿跨样本排名。')
     q.para('短样本和低拟合度会扩大模型不确定性。月度斜率用于累计冲击是线性近似，模拟区间未覆盖全部参数误差。')
 
     sc=t['shocks']
@@ -193,37 +217,41 @@ def render(out,c,t,m):
     q.para('哪些冲击超出样本',True)
     outside=t['historical_ranges'].query("outside and id in ['S0','S1','S2']")
     q.para('；'.join(f'{r.id} {r.factor} 为 {r.shock:g}，历史区间 [{r.low:.1f}, {r.high:.1f}]' for r in outside.itertuples())+'。' if len(outside) else '主情景外生变量均在样本滚动区间内。')
-    q.para(f"若把越界的外生变量限制在各自 12 个月历史范围内再完整传导，S2 原组合损益为 {cash(t['range_control'].iloc[2].initial)} {unit}。该对照不替换原判断。")
+    q.para(f"若把越界的外生变量限制在各自 {dis}历史范围内再完整传导，S2 原组合损益为 {cash(t['range_control'].iloc[2].initial)} {unit}。该对照不替换原判断。")
     ev=t['events']
     q=new('PART 4    /    EXPOSURE','压力损失来自哪些持仓',f'即时重估   /   逐项贡献以{unit}计   /   原组合不计交易费')
-    q.table(['原持仓','S0','S1','S2'],[[x['name']]+[cash(v) for v in ev[x['name']][:3]] for x in a]+[['合计']+[cash(v) for v in ev.initial[:3]]],[1.5,1,1,1],.035)
+    q.table(['原持仓','S0','S1','S2'],[[x['name']]+[cash(v) for v in ev[x['name']][:3]] for x in a]+[['合计']+[cash(v) for v in ev.initial[:3]]],[1.5,1,1,1],.028)
     q.para('本币债券收益按负修正久期乘收益率变化估计。外币资产按两项毛收益相乘后减一，保留汇率交叉项。大幅利率变动下久期法忽略凸性。')
     q.para('重估对照与情景分叉',True)
-    q.table(['情景','原组合',name(chosen),'变化'],[[r['id']+' '+r['name'],cash(r.initial),cash(r[chosen]),cash(r[chosen]-r.initial)] for _,r in ev.iterrows()],[1.6,1,1.5,1],.027)
+    q.table(['情景','原组合',name(chosen),'变化'],[[r['id']+' '+r['name'],cash(r.initial),cash(r[chosen]),cash(r[chosen]-r.initial)] for _,r in ev.iterrows()],[1.6,1,1.5,1],.024)
     q.para('仅前三个情景进入混合分布。其余情景单独检验宏观判断，不能重复赋予概率。')
 
     q=new('PART 4    /    DISTRIBUTIONS','同一情景下，净值仍有分散度',f"每个主情景 {cfg['draws']:,} 条路径   /   随机种子 {cfg['seed']}   /   {cfg['method']}")
     pool=m['pool']
     q.para(f"历史池截至 {pool['end']}，共 {pool['months']} 个月，其中 {pool['stress']} 个压力月。基准使用全样本，两个不利情景使用压力样本。{c['factors']['pool_note']}")
-    ax=q.axes(.162)
+    ax=q.axes(.145)
     fan=t['fans']
     for i,col in enumerate(colors):
         r=fan[(fan.plan=='initial')&(fan.id=='S'+str(i))]
         ax.fill_between(r.month,r.p05*100,r.p95*100,color=col,alpha=.13)
         ax.plot(r.month,r.p50*100,lw=1.6,color=col,label='S'+str(i))
     ax.axhline(100*(1-limit),ls='--',color=ink,lw=1,label='损失限额')
-    ax.legend(ncol=4,frameon=False,fontsize=8)
+    ax.legend(ncol=4,frameon=False,fontsize=8,loc='upper center',bbox_to_anchor=(.5,1.25))
     ax.set_ylabel('原组合净值  /  期初 100',fontsize=8)
-    q.para('横轴为持有月数。实线为月末中位数，阴影为逐月第 5 至第 95 百分位。该范围无法保证整条路径都落在其中。')
-    q.table(['原组合','VaR','ES','期内破线','到期破线'],[[r.id,cash(r.var),cash(r.es),fmt(r.breach),fmt(r.terminal_breach)] for r in t['conditional'].query("plan=='initial'").itertuples()])
+    q.para('实线为各月末中位数。阴影按月给出第 5 至 95 百分位，不保证覆盖整条路径。')
+    q.table(['原组合','VaR','ES','期内破线','到期破线'],[[r.id,cash(r.var),cash(r.es),fmt(r.breach),fmt(r.terminal_breach)] for r in t['conditional'].query("plan=='initial'").itertuples()],step=.025)
     q.para('分布假设对照   /   '+unit,True)
-    q.table(['扰动方法','混合 VaR','混合 ES','期内破线'],[[r.method,cash(r.var),cash(r.es),fmt(r.breach)] for r in t['methods'].itertuples()])
-    q.para('联合抽取去均值的月度扰动，价格按对数累计、收益率按基点累加。区块法按首月状态选连续窗口，正态法使用历史协方差。')
+    names={'Jensen:initial':'原组合均值校准','Jensen:'+str(sel):'建议方案均值校准'}
+    q.table(['原组合或指定方案','混合 VaR','混合 ES','期内破线'],
+            [[names.get(k,k),cash(r['var']),cash(r.es),fmt(r.breach)] for k,r in methods.iterrows()],step=.025)
+    q.para('主模拟以对数变化为中心。Jensen 对照固定仓位和随机抽样，将价格及汇率各因子的算术均值校准到情景端点。')
+    if methods['var'].isna().any():
+        q.para('表中横线表示无法估计，原因见工作簿 methods。')
 
     q=new('PART 4    /    SENSITIVITY','概率判断会改变风险预算结论','固定仓位对照   /   每隔 5 个百分点遍历三情景权重   /   231 组')
     sens=t['sensitivity']
     ss=sens[sens.plan==chosen]
-    ax=q.axes(.246)
+    ax=q.axes(.211)
     z=ax.scatter(100*ss.p1,100*ss.p2,c=ss['var']*nav,s=54,cmap='YlOrRd',marker='s')
     ax.scatter([100*scenarios['probabilities'][1]],[100*scenarios['probabilities'][2]],s=100,edgecolors=ink,facecolors='none',lw=2)
     ax.set_xlabel('S1 概率（%）',fontsize=9)
@@ -243,7 +271,7 @@ def render(out,c,t,m):
     crossing=t['reverse'].query('initial < @neg',local_dict={'neg':-limit}) if len(t['reverse']) else []
     q.para(f'反向压力测试从 S0 沿核心变量到 S2 的方向，每次增加 1%。原组合首次越线的倍数为 {crossing.iloc[0].scale:.2f}。' if len(crossing) else '本次扫描未检出越线点或超出了可定价范围。')
     objective={'baseline':'基准净收益最大化','es':'最小化尾部损失','expected':'期望收益最大化','utility':'风险调整收益最大化'}[p['objective']]
-    q=new('PART 4    /    EXECUTION','当前调仓与对冲成本',f"网格步长 {p['grid']:.1%}   /   {objective}   /   金额单位为{unit}")
+    q=new('PART 4    /    EXECUTION','当前调仓与对冲成本',f"步长 {p['grid']:.1%}   /   现货{objective}，叠加对冲时比较 ES   /   {unit}")
     q.para(f"约束包括 VaR 上限 {budget:.1%}、S1 和 S2 损失上限 {p['max_s1']:.1%} 和 {p['max_s2']:.1%}、可用现金下限 {p['min_cash']:.1%}、单边换手上限 {p['turnover']:.1%}。")
     q.para(f"共测算 {len(t['candidates'])} 个仓位与合约组合，满足全部约束的有 {m['feasible']} 个。先按目标选择现货，再在该配置上比较合规方案的 ES。现货无解时另查含对冲的联合可行解。")
     if sel:
@@ -289,33 +317,15 @@ def render(out,c,t,m):
     if 'research_sources' in t:
         from urllib.parse import urlparse
         for domain,group in t['research_sources'].groupby(t['research_sources'].url.map(lambda x:urlparse(x).netloc)):
-            q.txt(.07,q.y-.022,domain+'    /    '+', '.join(str(x) for x in group.reference),9,gray)
-            q.y-=.024
-    q.para('原始链接与下载日见台账。部分下载日期未知。数值复算仅验证计算，外部事实需另核。')
-    for page in pages:
-        if page.y<.094:
-            top=.808
-            shrink=(top-.100)/(top-page.y)
-            if shrink<.72:
-                raise ValueError('Split oversized report section: '+page.md[0])
-            for txt in page.fig.texts:
-                x,y=txt.get_position()
-                if y<top and not (abs(y-.042)<1e-7 and txt.get_fontsize()==8):
-                    txt.set_position((x,top-(top-y)*shrink))
-                    txt.set_fontsize(txt.get_fontsize()*shrink**.5)
-            for patch in page.fig.artists:
-                if patch.get_y()<top and abs(patch.get_height()-.001)>1e-6:
-                    patch.set_y(top-(top-patch.get_y())*shrink)
-                    patch.set_height(patch.get_height()*shrink)
-            for axis in page.fig.axes:
-                x,y,w,h=axis.get_position().bounds
-                axis.set_position([x,top-(top-y)*shrink,w,h*shrink])
+                q.para(domain+'    /    '+', '.join(str(x) for x in group.reference))
+    q.para('来源和取数日期见台账，unknown 表示资料缺失。数值复算仅验证计算，外部事实需另核。')
     groups={'Risk_Report':list(range(9)),'PM_Brief':[0,1,3,4,5,6,7],'Part1':[1],'Part2_3':[2,3],'Part4':[0,4,5,6,7,8]}
     for key,ids in groups.items():
         with PdfPages(out/(key+'.pdf')) as pdf:
             for i in ids:
-                pdf.savefig(pages[i].fig)
-        text=['# '+c['beliefs']['title']+' · '+date]
+                for fig in pages[i].figures:
+                    pdf.savefig(fig)
+        text=['# '+c['beliefs']['title']+' · '+date+' · '+status]
         for i in ids:
             for line in pages[i].md:
                 if not line.startswith('|') or not text[-1].startswith('|'):

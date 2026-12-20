@@ -16,6 +16,7 @@ def run(case,c,mode,fresh=False,brief=False):
     st=state(case)
     check(not st['dispute'] or mode=='trial','Unresolved inquiry. Only a labelled trial may run.')
     identity=identities(case,c)
+    confirmed=st['gates']==fingerprints(case,c)
     if mode=='run' and st.get('must_recompute'):
         check(identity==st.get('agreed_identity'),'Agreed inputs changed. Reopen inquiry for a new proposal.')
     dest=case/('trials' if mode in ['trial','whatif'] else 'runs')
@@ -43,10 +44,12 @@ def run(case,c,mode,fresh=False,brief=False):
             df.to_csv(output/(k+'.csv'),index=False,encoding='utf-8-sig')
         if not brief:
             from report import render,workbook,notebook
-            render(reports,c,tables,meta)
+            label={'trial':'异议试算' if st['dispute'] else '研究试算','whatif':'假设试算',
+                   'run':'研究稿' if confirmed else '未确认草稿'}[mode]
+            render(reports,c,tables,meta,label)
             workbook(reports,tables)
             notebook(reports,SKILL_DIR)
-        dump(root/'manifest.json',dict(mode=mode,identity=identity,info=meta,tables=filesig(output),
+        dump(root/'manifest.json',dict(mode=mode,confirmed=confirmed,identity=identity,info=meta,tables=filesig(output),
              documents=filesig(reports),inputs=filesig(inputs),data_files=filesig(dataset),snapshot=key))
         final=dest/key
         root.rename(final)
@@ -71,7 +74,10 @@ def approve(case,c,cmd,note):
     mf=verify_run(folder)
     check(digest((folder/'manifest.json').read_bytes())==s['receipt'],'Manifest changed')
     check(mf['identity']==identities(case,c) and mf['documents'],'Run full analysis for current inputs first')
-    check(s['gates']==fingerprints(case,c),'Gates 1–4 require current approval')
+    check(mf.get('confirmed') and s['gates']==fingerprints(case,c),'Confirm gates 1–4 then rerun before review')
+    template=yaml.safe_load((SKILL_DIR/'assets/template.yaml').read_text(encoding='utf8'))
+    check(all(c['beliefs'][k]!=template['beliefs'][k] for k in ('title','limitations')) and
+          c['scenarios']['reason']!=template['scenarios']['reason'],'Replace template assumptions before review')
     check(note.strip(),'Record independent review or user acceptance')
     if cmd=='review':
         s['review']=s['receipt']

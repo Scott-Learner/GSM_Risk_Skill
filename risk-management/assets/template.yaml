@@ -20,7 +20,7 @@ factors:
   pool_note: 按月联合抽样。
   regression: panel.csv
   pool: panel.csv
-  stress: stress25
+  stress: stress
   eligible: null
 models:
   equations:

@@ -34,9 +34,11 @@ python risk-management/scripts/scale.py status --case portfolio
 
 | 文件 | 最小输入 |
 |---|---|
-| panel.csv | month_end（月末日期）、market（市场收益率，%）、equity（权益收益率，%）、rate（利率变动，bp）、stress25（压力月为 1，否则 0） |
-| sources.csv | series_id、source_url、unit、下载日期与数据版本 |
+| panel.csv | month_end（月末日期）、market（市场收益率，%）、equity（权益收益率，%）、rate（利率变动，bp）、stress（压力月为 1，否则 0，列名与 factors.stress 一致） |
+| sources.csv | 各序列的 series_id、source_url（或本地文件名）、unit、retrieved_utc、vintage 或 sha256 |
 | research_sources.csv | 可选，reference 和 url 记录研究证据 |
+
+旧案例可继续用原压力列名，将采集规则的 stress.name 与 factors.stress 设成相同值。价格和汇率用 percent，利率变化用 bp。发布滞后的数据保留公告日期。取数日或版本确实未知时填 unknown，并披露限制。
 
 默认模板用三类资产演示输入结构。替换变量时同步更新因子、方程、持仓代理和冲击。公开市场数据采集示例见 [public-data.yaml](risk-management/assets/public-data.yaml)，先调整截止日并核对口径。授权行情需用户自行提供。详情见 [研究指引](risk-management/references/01-research.md)。
 
@@ -48,4 +50,4 @@ python risk-management/scripts/scale.py whatif --case portfolio --prob 0.6 0.25 
 python risk-management/scripts/scale.py verify --case portfolio
 ```
 
-结果写入本地 runs 和 trials，各版本保留输入与完整性记录。研究工具不会发送交易指令。请勿把私人持仓、密钥、受限行情或生成结果提交至公共仓库。
+结果写入本地 runs 和 trials，各版本保留输入与完整性记录。未确认的运行只生成草稿。完成 G1–G4 后重新运行才能送审。报告用 Jensen 校准对照原组合和建议方案的 VaR，达标结论改变时在首页提示。研究工具不会发送交易指令。请勿把私人持仓、密钥、受限行情或生成结果提交至公共仓库。

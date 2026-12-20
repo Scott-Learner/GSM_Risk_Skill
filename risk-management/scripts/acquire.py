@@ -17,7 +17,7 @@ def fetch_panel(spec, dest, offline=False):
     cols={}
     logs=[]
     for name,params in cfg['series'].items():
-        if not name.isidentifier():
+        if not name.isidentifier() or name in cols or name=='month_end' or name.endswith(('_obs_date','_release_date')):
             raise ValueError(name)
         reasons=[]
         for source in params['sources']:
@@ -40,14 +40,17 @@ def fetch_panel(spec, dest, offline=False):
                 raw=pd.read_csv(io.BytesIO(data),na_values=['.'])
                 dates=pd.to_datetime(raw[source['date']])
                 release=pd.to_datetime(raw[source['release']]) if source.get('release') else dates
-                if (release<dates).any() or release.isna().any():
+                if dates.isna().any() or (release<dates).any() or release.isna().any():
                     raise ValueError('Invalid release dates')
-                v=pd.Series(pd.to_numeric(raw[source['column']],errors='coerce').values,index=release)
-                v=v[v.index<=cutoff].dropna().sort_index()
-                if v.empty or v.index.duplicated().any():
+                obs=pd.DataFrame(dict(value=pd.to_numeric(raw[source['column']],errors='coerce'),
+                                      obs=dates,release=release)).dropna()
+                obs=obs[obs.release<=cutoff].sort_values('release')
+                if obs.empty or obs.release.duplicated().any():
                     raise ValueError('No observations or ambiguous vintage')
-                monthly=v.resample('ME')
-                x=monthly.mean() if params.get('aggregation')=='mean' else monthly.last()
+                monthly=obs.set_index('release',drop=False).resample('ME')
+                avg=params.get('aggregation')=='mean'
+                x=monthly.value.mean() if avg else monthly.value.last()
+                stamp=monthly.max() if avg else monthly.last()
                 op=params['transform']
                 z={'level':lambda:x,'return_pct':lambda:100*x.pct_change(fill_method=None),
                    'fx_inverse_pct':lambda:100*(x.shift()/x-1),'diff_bp':lambda:100*x.diff(),
@@ -57,8 +60,11 @@ def fetch_panel(spec, dest, offline=False):
                 if url.startswith('https://') and (not path.exists() or path.read_bytes()!=data):
                     path.write_bytes(data)
                 cols[name]=z
+                cols[name+'_obs_date']=stamp.obs.where(z.notna())
+                cols[name+'_release_date']=stamp.release.where(z.notna())
                 logs.append(dict(series_id=name,source_url=url,unit=params['unit'],transform=op,
-                                 last_observation=str(v.index[-1].date()),retrieved_utc=datetime.datetime.fromtimestamp(path.stat().st_mtime,datetime.timezone.utc).isoformat(),
+                                 last_observation=str(obs.obs.iloc[-1].date()),release=source.get('release') or source['date'],
+                                 retrieved_utc=datetime.datetime.fromtimestamp(path.stat().st_mtime,datetime.timezone.utc).isoformat(),
                                  sha256=hashlib.sha256(data).hexdigest(),warnings=' | '.join(reasons)))
                 break
             except Exception as exc:
@@ -67,12 +73,25 @@ def fetch_panel(spec, dest, offline=False):
             raise ValueError(f'No valid source for {name}: {reasons}')
     frame=pd.DataFrame(cols)
     frame=frame[frame.index<=cutoff]
+    sources={r['series_id']:r for r in logs}
     for key,(a,b) in cfg.get('differences',{}).items():
+        if key in frame or not key.isidentifier() or sources[a]['unit']!=sources[b]['unit']:
+            raise ValueError('Invalid difference or inconsistent units: '+key)
         frame[key]=frame[a]-frame[b]
+        for suffix in ('_obs_date','_release_date'):
+            frame[key+suffix]=frame[[a+suffix,b+suffix]].max(axis=1).where(frame[key].notna())
+        logs.append(dict(series_id=key,source_url=' | '.join(sources[j]['source_url'] for j in (a,b)),
+                         unit=sources[a]['unit'],transform=f'{a}-{b}',release='derived',
+                         retrieved_utc=max(sources[j]['retrieved_utc'] for j in (a,b)),
+                         sha256=hashlib.sha256((sources[a]['sha256']+sources[b]['sha256']).encode()).hexdigest()))
+        sources[key]=logs[-1]
     if 'stress' in cfg:
         rule=cfg['stress']
         x=frame[rule['series']]
-        frame['stress25']=(x>=rule['threshold']).astype(float).where(x.notna())
+        flag=rule.get('name','stress')
+        if flag in frame or not flag.isidentifier():
+            raise ValueError('Invalid or duplicate stress flag')
+        frame[flag]=(x>=rule['threshold']).astype(float).where(x.notna())
     frame.index.name='month_end'
     frame.to_csv(dest/'panel.csv')
     pd.DataFrame(logs).to_csv(dest/'sources.csv',index=False)

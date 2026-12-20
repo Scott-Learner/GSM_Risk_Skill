@@ -6,7 +6,7 @@ import pandas as pd
 from workflow import check,digest
 from transmission import read_monthly,fit,transmit,range_check,priced
 from distribution import simulate
-from allocation import optimize,sensitivity,stats
+from allocation import optimize,sensitivity,stats,payoff
 
 
 def audit(c,sc,summary,trades,series,selected,events):
@@ -54,7 +54,31 @@ def analyze(case,c,fresh=False,data_root=None):
     f=c['factors']
     cfg=c['preferences']['simulation']
     files=[data_root/f[k] for k in ('regression','pool')]
-    df,pool=[read_monthly(file,c['portfolio']['as_of']) for file in files]
+    sources=pd.read_csv(data_root/'sources.csv',dtype=str).apply(lambda col:col.str.strip())
+    sources=sources.mask(sources.eq(''))
+    required={'series_id','source_url','unit','retrieved_utc'}
+    for field in sorted(required):
+        check(field in sources and sources[field].notna().all(),'Missing sources.csv field: '+field)
+    dates=sources.retrieved_utc
+    check(pd.to_datetime(dates[dates!='unknown'],format='mixed',utc=True,errors='coerce').notna().all(),
+          'Use dated retrieved_utc or explicitly mark unknown')
+    check(sources.reindex(columns=['vintage','sha256']).notna().any(axis=1).all(),
+          'Each source requires a vintage or sha256')
+    releases=set(sources.loc[sources.release.notna(),'series_id']) if 'release' in sources else set()
+    df,pool=[read_monthly(file,c['portfolio']['as_of'],releases) for file in files]
+    for frame in (df,pool):
+        fields={k for k in frame if not k.endswith(('_release_date','_obs_date'))}
+        missing=fields-{'month_end',f['stress'],f['eligible']}-set(sources.series_id)
+        check(not missing,'Missing sources for '+', '.join(sorted(missing)))
+        check(frame[f['stress']].dropna().isin([0,1]).all(),'Stress flags must be binary')
+    rates={a['factor'] for a in c['portfolio']['assets'] if a['kind']=='yield'}
+    rates.update(h['factor'] for h in c['hedging']['contracts'] if h['kind'] in ('IRS','CDS','CDX'))
+    for key,col in f['history'].items():
+        check(col in pool,'Missing historical column: '+col)
+        if key in f['percent'] or key in rates:
+            units=sources.loc[sources.series_id==col,'unit'].str.lower()
+            allowed={'percent','%','pct'} if key in f['percent'] else {'bp','bps'}
+            check(len(units) and units.isin(allowed).all(),'Check simulation units for '+col)
     cache=case/'.cache'
     cache.mkdir(exist_ok=True)
     code=[digest(Path(__file__).with_name(name+'.py').read_bytes()) for name in ('transmission','distribution','analysis')]
@@ -79,7 +103,7 @@ def analyze(case,c,fresh=False,data_root=None):
     w=np.array([s['weight'] for s in a])
     control['initial']=priced(a,{k:control[k].values for k in control.columns[2:]})@w
     tables['range_control']=control
-    key=digest([code,digest(files[1].read_bytes()),c['portfolio']['as_of'],f,cfg,sc.iloc[:3].to_dict('records')])
+    key=digest([code,digest(files[1].read_bytes()),c['portfolio']['as_of'],f,list(f['history']),cfg,sc.iloc[:3].to_dict('records')])
     path=cache/(key+'.npz')
     side=cache/(key+'.meta')
     if not fresh and path.exists() and side.exists() and digest(path.read_bytes())==json.loads(side.read_text())['check']:
@@ -108,6 +132,18 @@ def analyze(case,c,fresh=False,data_root=None):
             if method==cfg['method']:
                 raise
             reports.append(dict(method=method,error=str(exc)))
+    adjusted=simulate(c,pool,sc,arithmetic=True)[0]
+    assets_adj=priced(a,adjusted)
+    for plan in ('initial',selected):
+        if plan is None:
+            continue
+        r=summary.set_index('plan').loc[plan]
+        weights=np.array([r[f'w{j}'] for j in range(len(a))])
+        g=assets_adj@weights-r.fee
+        if r.contract:
+            g+=payoff(c['hedging']['contracts'][int(r.contract)-1],adjusted,True)
+        metrics=stats(g,c).evaluate(c['scenarios']['probabilities']).iloc[0].to_dict()
+        reports.append(dict(method='Jensen:'+plan,**metrics))
     tables['methods']=pd.DataFrame(reports)
     # Sweep the same S0-to-S2 stress direction without editing computed returns.
     raw=c['scenarios']['cases']
@@ -119,7 +155,7 @@ def analyze(case,c,fresh=False,data_root=None):
         tables['reverse']=pd.DataFrame(dict(scale=[steps[int(i)] for i in reverse.id],initial=priced(a,{k:reverse[k].values for k in reverse.columns[2:]})@w))
     except ValueError:
         tables['reverse']=pd.DataFrame(columns=['scale','initial'])
-    tables['sources']=pd.read_csv(data_root/'sources.csv')
+    tables['sources']=sources
     if (data_root/'research_sources.csv').exists():
         tables['research_sources']=pd.read_csv(data_root/'research_sources.csv')
     return tables,dict(selected=selected,pool=meta,cache=used,path_key=key,feasible=int(candidates.feasible.sum()))

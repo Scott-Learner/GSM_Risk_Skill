@@ -17,7 +17,7 @@ def payoff(h,drivers,path=False):
         elapsed=np.arange(1,move.shape[-1]+1)/move.shape[-1] if path else 1.
         unit=move-(h['strike']-1)*elapsed
     elif k in ('Put','PutSpread','VIXCall','FXOption','CommodityOption'):
-        sign=1 if k=='VIXCall' or h.get('call',False) else -1
+        sign=1 if k=='VIXCall' or (k in ('FXOption','CommodityOption') and h.get('call',False)) else -1
         unit=np.maximum(0,sign*(1+move-h['strike']))
         if k=='PutSpread':
             unit-=np.maximum(0,h['lower']-1-move)
