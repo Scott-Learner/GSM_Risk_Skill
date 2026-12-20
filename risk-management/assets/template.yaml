@@ -1,0 +1,56 @@
+portfolio:
+  as_of: '2025-12-31'
+  nav_m: 100.0
+  currency: USD
+  assets:
+    - {name: 权益组合, proxy: Equity, kind: price, factor: equity, fx: null, duration: 0, weight: 0.50, fee_bp: 15, bounds: [0.15, 0.65]}
+    - {name: 固息债券, proxy: Bond, kind: yield, factor: rate, fx: null, duration: 5, weight: 0.35, fee_bp: 10, bounds: [0.15, 0.60]}
+    - {name: 现金, proxy: USD, kind: cash, factor: null, fx: null, duration: 0, weight: 0.15, fee_bp: 0, bounds: [0.15, 0.60]}
+beliefs:
+  title: 组合压力测试（未确认模板）
+  horizon: 12 个月，区分即时重估与持有期风险。
+  risks:
+    - [市场下行, 估值收缩可能压低组合收益。, 防御性行业可能缓冲部分冲击。]
+    - [利率冲击, 收益率上行可能造成债券损失。, 经济放缓可能带来避险买盘。]
+  limitations: 所有配置均为演示假设，使用前须替换为实际持仓、日期、证据及约束。
+factors:
+  labels: {market: 市场 %, rate: 利率 bp, equity: 权益 %}
+  percent: [market, equity]
+  history: {equity: equity, rate: rate}
+  pool_note: 按月联合抽样。
+  regression: panel.csv
+  pool: panel.csv
+  stress: stress25
+  eligible: null
+models:
+  equations:
+    - {target: equity, terms: [market, rate], base: 4.0}
+  alternatives:
+    - {target: equity, terms: [market]}
+  hac_lags: 3
+  train_fraction: 0.7
+scenarios:
+  probabilities: [0.7, 0.2, 0.1]
+  reason: 演示用主观权重，需经确认。
+  stories: [盈利温和增长。, 通胀抬升推动利率上行。, 信用紧缩冲击股票并引发避险买盘。]
+  cases:
+    - {id: S0, name: 基准, drivers: {market: 5, rate: 0}}
+    - {id: S1, name: 不利, drivers: {market: -15, rate: 100}}
+    - {id: S2, name: 极端不利, drivers: {market: -35, rate: -100}}
+preferences:
+  objective: baseline
+  risk_aversion: 1.0
+  max_var: 0.20
+  max_s1: 0.115
+  max_s2: 0.20
+  min_cash: 0.149
+  turnover: 0.15
+  pair: null
+  gap: 0.05
+  grid: 0.05
+  loss_limit: 0.20
+  min_expected: null
+  simulation: {method: bootstrap, seed: 13, draws: 20000, months: 12, confidence: 0.95, block: 3}
+hedging:
+  allowed: []
+  contracts: []

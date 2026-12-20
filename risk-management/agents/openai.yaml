@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scale · 组合风险管理"
+  short_description: "研究宏观传导，复算情景损益和尾部风险，比较当前调仓与对冲选择。"
+  default_prompt: "请用 $risk-management 读取我的持仓与研究假设，逐步确认情景和模型，给出当前组合的风险评估与调仓建议。"

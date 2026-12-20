@@ -1,0 +1,25 @@
+as_of: '2025-12-31'
+refresh: false
+series:
+  rate:
+    unit: bp
+    transform: diff_bp
+    sources:
+      - {url: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10', date: observation_date, column: DGS10}
+  market:
+    unit: percent
+    transform: return_pct
+    sources:
+      - {url: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500', date: observation_date, column: SP500}
+  equity:
+    unit: percent
+    transform: return_pct
+    sources:
+      - {url: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=NASDAQCOM', date: observation_date, column: NASDAQCOM}
+  vix_mean:
+    unit: points
+    transform: level
+    aggregation: mean
+    sources:
+      - {url: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS', date: observation_date, column: VIXCLS}
+stress: {series: vix_mean, threshold: 25}
